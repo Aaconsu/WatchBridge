@@ -64,7 +64,7 @@ public class BleServer {
     private final ArrayDeque<byte[]> writeQueue = new ArrayDeque<>();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss", Locale.getDefault());
 
-    private Listener listener;
+    private volatile Listener listener;
     private volatile boolean wantConnected = false;
 
     private BluetoothGattServer server;
@@ -107,7 +107,8 @@ public class BleServer {
         wantConnected = true;
         h.removeCallbacks(retryTask);
         openServer();
-        startAdvertising();
+        // 等 onServiceAdded 后再广播（避免手表连上时服务还没注册完）；300ms 兜底，防止个别机型不回调
+        h.postDelayed(this::startAdvertising, 300);
     }
 
     public void stop() {
@@ -206,6 +207,11 @@ public class BleServer {
 
     private void startAdvertising() {
         if (!wantConnected || advertising || device != null) return;
+        // 服务还没注册好就广播，手表连上来会看不到服务；onServiceAdded 里会再次触发
+        if (server == null) {
+            openServer();
+            if (server == null) return;
+        }
         if (adapter == null) {
             setState("系统不支持蓝牙");
             return;
@@ -280,6 +286,7 @@ public class BleServer {
     private final BluetoothGattServerCallback serverCb = new BluetoothGattServerCallback() {
         @Override public void onServiceAdded(int status, BluetoothGattService service) {
             log("服务添加完成 status=" + status);
+            if (status == BluetoothGatt.GATT_SUCCESS) h.post(() -> startAdvertising());
         }
 
         @Override public void onConnectionStateChange(BluetoothDevice d, int status, int newState) {

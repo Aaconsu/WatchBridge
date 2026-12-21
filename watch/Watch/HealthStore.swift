@@ -70,7 +70,11 @@ final class HealthStore: NSObject, HKWorkoutSessionDelegate {
             guard let latest = (samples as? [HKQuantitySample])?.last else { return }
             handler(Int(latest.quantity.doubleValue(for: unit).rounded()))
         }
-        let query = HKAnchoredObjectQuery(type: type, predicate: nil, anchor: nil,
+        // 初始查询只取最近 10 分钟：anchor 为 nil 时若不带谓词会把历史上所有心率样本一次性拉出来，
+        // 手表上样本多时可能卡死或内存暴涨；新样本都晚于这个起点，不受影响。
+        let from = Date().addingTimeInterval(-600)
+        let predicate = HKQuery.predicateForSamples(withStart: from, end: nil, options: [])
+        let query = HKAnchoredObjectQuery(type: type, predicate: predicate, anchor: nil,
                                           limit: HKObjectQueryNoLimit) { _, samples, _, _, _ in
             deliver(samples)
         }
