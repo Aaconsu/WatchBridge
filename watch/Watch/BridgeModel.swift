@@ -20,7 +20,7 @@ final class BridgeModel: ObservableObject {
     private let health = HealthStore()
     private var ble: BlePeripheral!
     private var history: HistorySync?
-    private var hrQuery: HKStatisticsQuery?
+    private var hrQuery: HKAnchoredObjectQuery?
     private var timer: Timer?
 
     init() {
@@ -105,7 +105,12 @@ final class BridgeModel: ObservableObject {
     func send(_ dict: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: dict),
               let text = String(data: data, encoding: .utf8) else { return }
-        ble.send(text)
+        // HistorySync 的 HealthKit 回调在后台线程，而 CBPeripheralManager 建在主队列，必须切回主线程
+        if Thread.isMainThread {
+            ble.send(text)
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.ble.send(text) }
+        }
     }
 
     func refreshSubscribed() {
@@ -118,7 +123,7 @@ final class BridgeModel: ObservableObject {
 
     private func startHeartRateQuery() {
         guard hrQuery == nil else { return }
-        hrQuery = health.heartRateQuery { [weak self] bpm in
+        hrQuery = health.heartRateUpdates { [weak self] bpm in
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.heartRate = bpm

@@ -23,12 +23,11 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>WatchBridge 通过蓝牙把心率、步数等健康数据发送到你的安卓手机。</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>WatchBridge 读取心率、步数、活动能量和步行距离，用于同步到安卓手机。</string>
+	<string>WatchBridge 读取心率、步数、活动能量、步行距离、睡眠、血氧、腕温、呼吸频率等健康数据，仅用于同步到你自己的安卓手机。</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>WatchBridge 不会写入任何健康数据。</string>
-	<key>UIBackgroundModes</key>
+	<key>WKBackgroundModes</key>
 	<array>
-		<string>bluetooth-peripheral</string>
 		<string>workout-processing</string>
 	</array>
 	<key>WKApplication</key>

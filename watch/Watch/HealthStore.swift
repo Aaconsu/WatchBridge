@@ -1,7 +1,7 @@
 import HealthKit
 
 /// HealthKit 读取 + 后台常驻会话（有活动会话时 watchOS 不会挂起本 App，心率也会持续产生新样本）。
-final class HealthStore {
+final class HealthStore: NSObject, HKWorkoutSessionDelegate {
     let store = HKHealthStore()
     private var session: HKWorkoutSession?
 
@@ -9,11 +9,19 @@ final class HealthStore {
 
     func requestAuthorization(_ completion: @escaping (Bool, Error?) -> Void) {
         guard isAvailable else { completion(false, nil); return }
-        let read: Set<HKSampleType> = [
+        // 必须把后面要读的类型全部列进来，漏掉的类型查询会返回空
+        let read: Set<HKObjectType> = [
             HKQuantityType(.heartRate),
+            HKQuantityType(.restingHeartRate),
             HKQuantityType(.stepCount),
             HKQuantityType(.activeEnergyBurned),
-            HKQuantityType(.distanceWalkingRunning)
+            HKQuantityType(.distanceWalkingRunning),
+            HKQuantityType(.oxygenSaturation),
+            HKQuantityType(.appleSleepingWristTemperature),
+            HKQuantityType(.respiratoryRate),
+            HKCategoryType(.sleepAnalysis),
+            HKQuantityType(.appleExerciseTime),
+            HKCategoryType(.appleStandHour)
         ]
         store.requestAuthorization(toShare: [], read: read, completion: completion)
     }
@@ -24,7 +32,8 @@ final class HealthStore {
         let config = HKWorkoutConfiguration()
         config.activityType = .other
         config.locationType = .indoor
-        let s = try store.workoutSession(with: config)
+        let s = try HKWorkoutSession(healthStore: store, configuration: config)
+        s.delegate = self
         s.startActivity(with: Date())
         session = s
     }
@@ -34,18 +43,38 @@ final class HealthStore {
         session = nil
     }
 
-    private static let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+    // MARK: - HKWorkoutSessionDelegate
 
-    /// 长驻查询：每当有新的心率样本就回调。
-    func heartRateQuery(_ handler: @escaping (Int) -> Void) -> HKStatisticsQuery {
-        let type = HKQuantityType(.heartRate)
-        let unit = HealthStore.bpmUnit
-        let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: nil,
-                                      options: [.discreteAverage]) { _, result, _ in
-            if let q = result?.averageQuantity() {
-                handler(Int(q.doubleValue(for: unit).rounded()))
+    func workoutSession(_ workoutSession: HKWorkoutSession, didChangeTo toState: HKWorkoutSessionState,
+                        from fromState: HKWorkoutSessionState, date: Date) {
+        if toState == .ended {
+            DispatchQueue.main.async { [weak self] in
+                if self?.session === workoutSession { self?.session = nil }
             }
         }
+    }
+
+    func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            if self?.session === workoutSession { self?.session = nil }
+        }
+    }
+
+    private static let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+
+    /// 长驻查询：锚定查询会在每次有新心率样本入库时回调（HKStatisticsQuery 只会执行一次）。
+    func heartRateUpdates(_ handler: @escaping (Int) -> Void) -> HKAnchoredObjectQuery {
+        let type = HKQuantityType(.heartRate)
+        let unit = HealthStore.bpmUnit
+        let deliver: ([HKSample]?) -> Void = { samples in
+            guard let latest = (samples as? [HKQuantitySample])?.last else { return }
+            handler(Int(latest.quantity.doubleValue(for: unit).rounded()))
+        }
+        let query = HKAnchoredObjectQuery(type: type, predicate: nil, anchor: nil,
+                                          limit: HKObjectQueryNoLimit) { _, samples, _, _, _ in
+            deliver(samples)
+        }
+        query.updateHandler = { _, samples, _, _, _ in deliver(samples) }
         store.execute(query)
         return query
     }

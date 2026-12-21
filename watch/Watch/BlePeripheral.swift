@@ -122,6 +122,7 @@ final class BlePeripheral: NSObject, CBPeripheralManagerDelegate {
         guard let id = Int(idText) else { return }
         let parts = meta.split(separator: "/")
         guard parts.count == 2, let index = Int(parts[0]), let total = Int(parts[1]), total > 0 else { return }
+        guard c2 + 1 < bytes.count else { return }   // 空数据帧直接丢弃，避免越界
         var store = rxParts[id] ?? [:]
         store[index] = Data(bytes[(c2 + 1)...])
         if store.count == total {
