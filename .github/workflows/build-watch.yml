@@ -69,7 +69,15 @@ jobs:
           if-no-files-found: ignore
 
       - name: Package ipa files
-        run: bash scripts/package.sh
+        run: |
+          set +e
+          bash scripts/package.sh 2>&1 | tee package.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "=== 打包失败输出 ==="
+            tail -25 package.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$status"
+          fi
 
       - name: Upload ipa
         uses: actions/upload-artifact@v4
