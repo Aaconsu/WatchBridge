@@ -12,14 +12,14 @@ import android.os.IBinder;
 /** 前台服务：持有 BLE 连接，屏幕关闭后仍持续收数据。 */
 public class BridgeService extends Service {
     private static final String CHANNEL = "watchbridge";
-    private static volatile BleCentral ble;
-    private static volatile BleCentral.Listener uiListener;
+    private static volatile BleServer ble;
+    private static volatile BleServer.Listener uiListener;
 
-    public static BleCentral get() { return ble; }
+    public static BleServer get() { return ble; }
 
-    static void setListener(BleCentral.Listener l) {
+    static void setListener(BleServer.Listener l) {
         uiListener = l;
-        BleCentral b = ble;
+        BleServer b = ble;
         if (b != null) b.setListener(l);
     }
 
@@ -40,14 +40,14 @@ public class BridgeService extends Service {
                 : new Notification.Builder(this);
         Notification n = nb
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .setContentTitle("WatchBridge 正在连接 Apple Watch")
+                .setContentTitle("WatchBridge 正在广播，等待手表连接")
                 .setContentText("点击查看实时数据")
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .build();
         startForeground(1, n);
 
-        ble = new BleCentral(this);
+        ble = new BleServer(this);
         ble.setListener(uiListener);
         ble.start();
     }
@@ -59,7 +59,7 @@ public class BridgeService extends Service {
 
     @Override
     public void onDestroy() {
-        BleCentral b = ble;
+        BleServer b = ble;
         ble = null;
         if (b != null) b.stop();
         super.onDestroy();

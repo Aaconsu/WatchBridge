@@ -45,7 +45,7 @@ public class NotifListener extends NotificationListenerService {
             // 进度条类通知（下载、导航）不转发
             if (ex.containsKey(Notification.EXTRA_PROGRESS)) return;
 
-            BleCentral ble = BridgeService.get();
+            BleServer ble = BridgeService.get();
             if (ble == null) return;
 
             JSONObject o = new JSONObject();

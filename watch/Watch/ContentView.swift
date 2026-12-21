@@ -16,7 +16,7 @@ struct ContentView: View {
                 Text("蓝牙：" + model.btState)
                     .font(.footnote)
                     .foregroundColor(.secondary)
-                Text("本机名称：" + model.deviceName)
+                Text("手表：" + model.deviceName)
                     .font(.footnote)
                     .foregroundColor(.secondary)
                 Text(model.subscribed ? "安卓手机：已连接" : "安卓手机：等待连接")

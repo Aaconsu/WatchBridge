@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 
 /// 历史回填：手机发来 `{"cmd":"hist","days":N}` 后，按天、按指标顺序查询并推送。
-/// 每条消息都是一条完整 JSON，超过 170 字节由 BlePeripheral 自动分片。
+/// 每条消息都是一条完整 JSON，超过 170 字节由 BleCentral 自动分片。
 final class HistorySync {
     private let health: HealthStore
     private let emit: ([String: Any]) -> Void

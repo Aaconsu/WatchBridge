@@ -32,7 +32,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-public class MainActivity extends Activity implements BleCentral.Listener {
+public class MainActivity extends Activity implements BleServer.Listener {
     private static final int REQ_PERMS = 11;
     private static final int RED = 0xFFE53935;
     private static final int GREEN = 0xFF2E7D32;
@@ -244,6 +244,7 @@ public class MainActivity extends Activity implements BleCentral.Listener {
         if (Build.VERSION.SDK_INT >= 31) {
             p.add(Manifest.permission.BLUETOOTH_SCAN);
             p.add(Manifest.permission.BLUETOOTH_CONNECT);
+            p.add(Manifest.permission.BLUETOOTH_ADVERTISE);
         }
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
         return p;
@@ -268,7 +269,7 @@ public class MainActivity extends Activity implements BleCentral.Listener {
     }
 
     private void sendToWatch(String json) {
-        BleCentral b = BridgeService.get();
+        BleServer b = BridgeService.get();
         if (b == null) { toast("尚未开始连接"); return; }
         b.send(json);
     }
@@ -305,7 +306,7 @@ public class MainActivity extends Activity implements BleCentral.Listener {
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
-    // ------------------------------------------------------------------ BleCentral.Listener
+    // ------------------------------------------------------------------ BleServer.Listener
 
     @Override
     public void onState(String state) {

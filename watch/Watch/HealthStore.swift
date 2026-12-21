@@ -115,8 +115,8 @@ final class HealthStore: NSObject, HKWorkoutSessionDelegate {
     func hourlySum(_ id: HKQuantityTypeIdentifier, unit: HKUnit, day: Date, _ completion: @escaping ([Int]) -> Void) {
         let (start, end) = dayRange(day)
         let query = HKStatisticsCollectionQuery(quantityType: HKQuantityType(id), quantitySamplePredicate: nil,
-                                                anchorDate: start, intervalComponents: DateComponents(hour: 1),
-                                                options: .cumulativeSum)
+                                                options: .cumulativeSum, anchorDate: start,
+                                                intervalComponents: DateComponents(hour: 1))
         query.initialResultsHandler = { _, collection, _ in
             var out = [Int](repeating: 0, count: 24)
             collection?.enumerateStatistics(from: start, to: end) { stat, _ in
@@ -135,8 +135,8 @@ final class HealthStore: NSObject, HKWorkoutSessionDelegate {
         let (start, end) = dayRange(day)
         let unit = HealthStore.bpmUnit
         let query = HKStatisticsCollectionQuery(quantityType: HKQuantityType(.heartRate), quantitySamplePredicate: nil,
-                                                anchorDate: start, intervalComponents: DateComponents(hour: 1),
-                                                options: [.discreteAverage, .discreteMin, .discreteMax])
+                                                options: [.discreteAverage, .discreteMin, .discreteMax], anchorDate: start,
+                                                intervalComponents: DateComponents(hour: 1))
         query.initialResultsHandler = { _, collection, _ in
             var avg = [Int](repeating: 0, count: 24)
             var mn = [Int](repeating: 0, count: 24)

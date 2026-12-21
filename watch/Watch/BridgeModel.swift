@@ -19,13 +19,13 @@ final class BridgeModel: ObservableObject {
     @Published var notifications: [String] = []
 
     private let health = HealthStore()
-    private var ble: BlePeripheral!
+    private var ble: BleCentral!
     private var history: HistorySync?
     private var hrQuery: HKAnchoredObjectQuery?
     private var timer: Timer?
 
     init() {
-        ble = BlePeripheral()
+        ble = BleCentral()
         ble.delegate = self
         btState = ble.stateName
         deviceName = ble.localName
@@ -41,7 +41,7 @@ final class BridgeModel: ObservableObject {
         guard !running else { return }
         running = true
         UserDefaults.standard.set(true, forKey: "autoStart")
-        log("已启动，等待安卓手机连接…")
+        log("已启动，正在扫描安卓手机广播…")
         WatchNotifier.shared.setup()
 
         health.requestAuthorization { [weak self] ok, err in
@@ -184,7 +184,7 @@ private final class SumBox {
     var meters = 0.0
 }
 
-extension BridgeModel: BlePeripheralDelegate {
+extension BridgeModel: BleCentralDelegate {
     func bleDidUpdateState(_ name: String) { btState = name }
 
     func bleDidReceive(_ text: String) { handleCommand(text) }
@@ -197,7 +197,7 @@ extension BridgeModel: BlePeripheralDelegate {
                   "os": ProcessInfo.processInfo.operatingSystemVersionString])
             sendSnapshot()
         } else {
-            log("手机已断开，继续等待连接…")
+            log("手机已断开，重新扫描…")
         }
     }
 }
