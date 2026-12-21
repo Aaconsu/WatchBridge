@@ -30,7 +30,7 @@ SP=dist/standalone/Payload/WatchBridge.app/Info.plist
 $PLISTBUDDY -c "Add :WKWatchOnly bool true" "$SP"
 $PLISTBUDDY -c "Delete :WKCompanionAppBundleIdentifier" "$SP"
 sign_app dist/standalone/Payload/WatchBridge.app watch/Watch/WatchBridge.entitlements
-(cd dist/standalone && zip -qry ../../WatchBridge-watchOS-standalone.ipa Payload)
+(cd dist/standalone && zip -qry "$ROOT/dist/WatchBridge-watchOS-standalone.ipa" Payload)
 
 echo "== 2/2 iOS 容器版 ipa（推荐：iPhone 装上后手表自动可装） =="
 cp -R "$IOS_APP" dist/companion/Payload/WatchBridge.app
@@ -38,7 +38,7 @@ mkdir -p dist/companion/Payload/WatchBridge.app/Watch
 cp -R "$WATCH_APP" dist/companion/Payload/WatchBridge.app/Watch/WatchBridge.app
 sign_app dist/companion/Payload/WatchBridge.app/Watch/WatchBridge.app watch/Watch/WatchBridge.entitlements
 sign_app dist/companion/Payload/WatchBridge.app watch/iOS/Container.entitlements
-(cd dist/companion && zip -qry ../../WatchBridge-iOS-companion.ipa Payload)
+(cd dist/companion && zip -qry "$ROOT/dist/WatchBridge-iOS-companion.ipa" Payload)
 
 echo "== 完成 =="
 ls -la dist/*.ipa
