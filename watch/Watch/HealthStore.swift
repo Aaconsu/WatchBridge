@@ -72,4 +72,107 @@ final class HealthStore {
         }
         store.execute(query)
     }
+
+    // MARK: - 历史数据（按天查询，供回填）
+
+    private func dayRange(_ day: Date) -> (Date, Date) {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        return (start, end)
+    }
+
+    /// 24 个小时桶的累计值（步数 / 能量 / 距离）。
+    func hourlySum(_ id: HKQuantityTypeIdentifier, unit: HKUnit, day: Date, _ completion: @escaping ([Int]) -> Void) {
+        let (start, end) = dayRange(day)
+        let query = HKStatisticsCollectionQuery(quantityType: HKQuantityType(id), quantitySamplePredicate: nil,
+                                                anchorDate: start, intervalComponents: DateComponents(hour: 1),
+                                                options: .cumulativeSum)
+        query.initialResultsHandler = { _, collection, _ in
+            var out = [Int](repeating: 0, count: 24)
+            collection?.enumerateStatistics(from: start, to: end) { stat, _ in
+                let idx = Int(stat.startDate.timeIntervalSince(start) / 3600)
+                if idx >= 0 && idx < 24, let v = stat.sumQuantity()?.doubleValue(for: unit) {
+                    out[idx] = Int(v.rounded())
+                }
+            }
+            completion(out)
+        }
+        store.execute(query)
+    }
+
+    /// 24 个小时桶的心率平均值 / 最小值 / 最大值。
+    func hourlyHeartRate(day: Date, _ completion: @escaping ([Int], [Int], [Int]) -> Void) {
+        let (start, end) = dayRange(day)
+        let unit = HealthStore.bpmUnit
+        let query = HKStatisticsCollectionQuery(quantityType: HKQuantityType(.heartRate), quantitySamplePredicate: nil,
+                                                anchorDate: start, intervalComponents: DateComponents(hour: 1),
+                                                options: [.discreteAverage, .discreteMin, .discreteMax])
+        query.initialResultsHandler = { _, collection, _ in
+            var avg = [Int](repeating: 0, count: 24)
+            var mn = [Int](repeating: 0, count: 24)
+            var mx = [Int](repeating: 0, count: 24)
+            collection?.enumerateStatistics(from: start, to: end) { stat, _ in
+                let idx = Int(stat.startDate.timeIntervalSince(start) / 3600)
+                guard idx >= 0 && idx < 24 else { return }
+                if let v = stat.averageQuantity()?.doubleValue(for: unit) { avg[idx] = Int(v.rounded()) }
+                if let v = stat.minimumQuantity()?.doubleValue(for: unit) { mn[idx] = Int(v.rounded()) }
+                if let v = stat.maximumQuantity()?.doubleValue(for: unit) { mx[idx] = Int(v.rounded()) }
+            }
+            completion(avg, mn, mx)
+        }
+        store.execute(query)
+    }
+
+    /// 一天内的稀疏样本（血氧 / 腕温 / 呼吸频率），返回 (当天第几分钟, 值)。
+    func samples(_ id: HKQuantityTypeIdentifier, unit: HKUnit, day: Date, _ completion: @escaping ([(Int, Double)]) -> Void) {
+        let (start, end) = dayRange(day)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let query = HKSampleQuery(sampleType: HKQuantityType(id), predicate: predicate, limit: 500,
+                                  sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, _ in
+            var out: [(Int, Double)] = []
+            for s in (samples as? [HKQuantitySample]) ?? [] {
+                out.append((Int(s.startDate.timeIntervalSince(start) / 60), s.quantity.doubleValue(for: unit)))
+            }
+            completion(out)
+        }
+        store.execute(query)
+    }
+
+    /// 睡眠片段：(开始分钟, 结束分钟, 阶段)，分钟相对当天 0 点，可为负。
+    /// 阶段即 HKCategoryValueSleepAnalysis 的 rawValue：0 卧床 1 未分类睡眠 2 清醒 3 核心 4 深睡 5 REM。
+    func sleepSegments(day: Date, _ completion: @escaping ([(Int, Int, Int)]) -> Void) {
+        let (start, end) = dayRange(day)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let query = HKSampleQuery(sampleType: HKCategoryType(.sleepAnalysis), predicate: predicate, limit: 500,
+                                  sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { _, samples, _ in
+            var out: [(Int, Int, Int)] = []
+            for s in (samples as? [HKCategorySample]) ?? [] {
+                let a = Int(s.startDate.timeIntervalSince(start) / 60)
+                let b = Int(s.endDate.timeIntervalSince(start) / 60)
+                if b > a { out.append((a, b, s.value)) }
+            }
+            completion(out)
+        }
+        store.execute(query)
+    }
+
+    /// 活动环：锻炼分钟数 + 站立达标小时数。
+    func ring(day: Date, _ completion: @escaping (Int, Int) -> Void) {
+        let (start, end) = dayRange(day)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let exQuery = HKStatisticsQuery(quantityType: HKQuantityType(.appleExerciseTime), quantitySamplePredicate: predicate,
+                                        options: .cumulativeSum) { [weak self] _, result, _ in
+            let ex = Int((result?.sumQuantity()?.doubleValue(for: .minute()) ?? 0).rounded())
+            guard let self = self else { return }
+            let standQuery = HKSampleQuery(sampleType: HKCategoryType(.appleStandHour), predicate: predicate,
+                                           limit: 100, sortDescriptors: nil) { _, samples, _ in
+                let stood = ((samples as? [HKCategorySample]) ?? [])
+                    .filter { $0.value == HKCategoryValueAppleStandHour.stood.rawValue }.count
+                completion(ex, stood)
+            }
+            self.store.execute(standQuery)
+        }
+        store.execute(exQuery)
+    }
 }

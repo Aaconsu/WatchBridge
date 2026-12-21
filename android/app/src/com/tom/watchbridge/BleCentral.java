@@ -30,8 +30,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -105,6 +107,8 @@ public class BleCentral {
         txCh = null;
         rxCh = null;
         writeQueue.clear();
+        rxParts.clear();
+        rxCount.clear();
         writing = false;
         ready = false;
         if (g != null) {
@@ -114,12 +118,37 @@ public class BleCentral {
         setState("已断开");
     }
 
+    /**
+     * 协议 v2：短消息直接写；超过 170 字节按 160 字节分片，
+     * 帧格式 `~<id>:<序号>/<总数>:<数据>`，由手表端重组。
+     */
     public void send(String json) {
-        writeQueue.add(json.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length <= 170) {
+            writeQueue.add(bytes);
+        } else {
+            final int chunk = 160;
+            int total = (bytes.length + chunk - 1) / chunk;
+            frameId = frameId % 200 + 1;
+            for (int i = 0; i < total; i++) {
+                int from = i * chunk;
+                int to = Math.min(bytes.length, from + chunk);
+                byte[] head = ("~" + frameId + ":" + i + "/" + total + ":").getBytes(StandardCharsets.US_ASCII);
+                byte[] frame = new byte[head.length + (to - from)];
+                System.arraycopy(head, 0, frame, 0, head.length);
+                System.arraycopy(bytes, from, frame, head.length, to - from);
+                writeQueue.add(frame);
+            }
+        }
         pump();
     }
 
     public void sendSync() { send("{\"cmd\":\"sync\"}"); }
+    public void sendHistory(int days) { send("{\"cmd\":\"hist\",\"days\":" + days + "}"); }
+
+    private int frameId = 0;
+    private final Map<Integer, byte[][]> rxParts = new HashMap<>();
+    private final Map<Integer, Integer> rxCount = new HashMap<>();
 
     // ------------------------------------------------------------------ 扫描
 
@@ -356,11 +385,64 @@ public class BleCentral {
 
     private void handleNotify(byte[] value) {
         lastRx = System.currentTimeMillis();
-        String s = new String(value, StandardCharsets.UTF_8).trim();
+        if (value == null || value.length == 0) return;
+        if (value[0] == '~') {
+            handleChunk(value);
+            return;
+        }
+        dispatch(new String(value, StandardCharsets.UTF_8));
+    }
+
+    /** 重组手表端发来的分片帧。 */
+    private void handleChunk(byte[] frame) {
+        int c1 = -1, c2 = -1;
+        for (int i = 1; i < frame.length; i++) {
+            if (frame[i] == ':') {
+                if (c1 < 0) c1 = i; else { c2 = i; break; }
+            }
+        }
+        if (c1 < 0 || c2 < 0) return;
+        try {
+            String head = new String(frame, 1, c1 - 1, StandardCharsets.US_ASCII);
+            String[] meta = new String(frame, c1 + 1, c2 - c1 - 1, StandardCharsets.US_ASCII).split("/");
+            int id = Integer.parseInt(head);
+            int index = Integer.parseInt(meta[0]);
+            int total = Integer.parseInt(meta[1]);
+            if (total <= 0 || total > 200 || index < 0 || index >= total) return;
+            byte[][] parts = rxParts.get(id);
+            if (parts == null || parts.length != total) {
+                parts = new byte[total][];
+                rxParts.put(id, parts);
+                rxCount.put(id, 0);
+            }
+            if (parts[index] != null) return;   // 重复片，忽略
+            int payloadLen = frame.length - c2 - 1;
+            byte[] payload = new byte[payloadLen];
+            System.arraycopy(frame, c2 + 1, payload, 0, payloadLen);
+            parts[index] = payload;
+            int got = rxCount.get(id) + 1;
+            rxCount.put(id, got);
+            if (got == total) {
+                int size = 0;
+                for (byte[] p : parts) size += p.length;
+                byte[] whole = new byte[size];
+                int off = 0;
+                for (byte[] p : parts) { System.arraycopy(p, 0, whole, off, p.length); off += p.length; }
+                rxParts.remove(id);
+                rxCount.remove(id);
+                dispatch(new String(whole, StandardCharsets.UTF_8));
+            }
+        } catch (Exception e) {
+            log("分片重组失败: " + e);
+        }
+    }
+
+    private void dispatch(String s) {
+        s = s.trim();
         if (s.isEmpty()) return;
         try {
             JSONObject obj = new JSONObject(s);
-            log("← " + s);
+            if (obj.optString("t").equals("pong")) return;   // 心跳不刷日志
             Listener l = listener;
             if (l != null) l.onData(obj);
         } catch (Exception e) {

@@ -38,9 +38,14 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
-                if !model.phoneMessage.isEmpty {
+                if !model.notifications.isEmpty {
                     Divider()
-                    Text("手机消息：" + model.phoneMessage).font(.footnote)
+                    Text("最近消息").font(.footnote).foregroundColor(.secondary)
+                    ForEach(Array(model.notifications.enumerated()), id: \.offset) { item in
+                        Text(item.element)
+                            .font(.footnote)
+                            .lineLimit(3)
+                    }
                 }
 
                 Divider()

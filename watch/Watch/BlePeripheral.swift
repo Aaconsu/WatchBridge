@@ -79,11 +79,61 @@ final class BlePeripheral: NSObject, CBPeripheralManagerDelegate {
         pending.removeAll()
     }
 
+    /// 协议 v2：短消息直接发；超过 170 字节按 160 字节分片，帧格式 `~<id>:<序号>/<总数>:<数据>`。
     func send(_ text: String) {
-        var data = Data(text.utf8)
-        if data.count > 180 { data = data.prefix(180) }   // 单条消息控制在 MTU 内，不拆包
-        pending.append(data)
+        let bytes = Data(text.utf8)
+        if bytes.count <= 170 {
+            pending.append(bytes)
+            flush()
+            return
+        }
+        let chunk = 160
+        let total = (bytes.count + chunk - 1) / chunk
+        frameId = frameId % 200 + 1
+        let id = frameId
+        for i in 0..<total {
+            let from = bytes.startIndex + i * chunk
+            let to = min(bytes.endIndex, from + chunk)
+            var frame = Data("~\(id):\(i)/\(total):".utf8)
+            frame.append(bytes[from..<to])
+            pending.append(frame)
+        }
         flush()
+    }
+
+    private var frameId = 0
+    private var rxParts: [Int: [Int: Data]] = [:]
+
+    /// 收到手机写入的数据：可能是完整消息，也可能是分片。
+    private func handleIncoming(_ data: Data) {
+        guard !data.isEmpty else { return }
+        if data[data.startIndex] != UInt8(ascii: "~") {
+            if let text = String(data: data, encoding: .utf8) {
+                delegate?.bleDidReceive(text)
+            }
+            return
+        }
+        // 解析 `~id:i/total:` 头
+        let bytes = [UInt8](data)
+        guard let c1 = bytes.firstIndex(of: UInt8(ascii: ":")) else { return }
+        guard let c2 = bytes[(c1 + 1)...].firstIndex(of: UInt8(ascii: ":")) else { return }
+        let idText = String(bytes: bytes[1..<c1], encoding: .utf8) ?? ""
+        let meta = String(bytes: bytes[(c1 + 1)..<c2], encoding: .utf8) ?? ""
+        guard let id = Int(idText) else { return }
+        let parts = meta.split(separator: "/")
+        guard parts.count == 2, let index = Int(parts[0]), let total = Int(parts[1]), total > 0 else { return }
+        var store = rxParts[id] ?? [:]
+        store[index] = Data(bytes[(c2 + 1)...])
+        if store.count == total {
+            var whole = Data()
+            for i in 0..<total { if let piece = store[i] { whole.append(piece) } }
+            rxParts.removeValue(forKey: id)
+            if let text = String(data: whole, encoding: .utf8) {
+                delegate?.bleDidReceive(text)
+            }
+        } else {
+            rxParts[id] = store
+        }
     }
 
     private func flush() {
@@ -122,8 +172,8 @@ final class BlePeripheral: NSObject, CBPeripheralManagerDelegate {
 
     func peripheralManager(_ peripheral: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
         for request in requests {
-            if let value = request.value, let text = String(data: value, encoding: .utf8) {
-                DispatchQueue.main.async { [weak self] in self?.delegate?.bleDidReceive(text) }
+            if let value = request.value {
+                handleIncoming(value)
             }
             peripheral.respond(to: request, withResult: .success)
         }

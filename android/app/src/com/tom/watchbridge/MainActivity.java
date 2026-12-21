@@ -3,6 +3,7 @@ package com.tom.watchbridge;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -11,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -48,6 +50,7 @@ public class MainActivity extends Activity implements BleCentral.Listener {
 
     private TextView tvState, tvDevice, tvHr, tvSteps, tvKcal, tvDist, tvUpdate, tvLog;
     private EditText etMsg;
+    private Button btnNotif;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +62,7 @@ public class MainActivity extends Activity implements BleCentral.Listener {
     protected void onResume() {
         super.onResume();
         BridgeService.setListener(this);
+        updateNotifButton();
         if (!userStopped) {
             if (hasPerms()) ensureService();
             else requestPerms();
@@ -179,6 +183,13 @@ public class MainActivity extends Activity implements BleCentral.Listener {
         });
         r2.addView(bSend, weight());
         actions.addView(r2);
+        LinearLayout r3 = new LinearLayout(this);
+        r3.setOrientation(LinearLayout.HORIZONTAL);
+        r3.addView(button("回填历史 7 天", () -> sendToWatch("{\"cmd\":\"hist\",\"days\":7}")), weight());
+        r3.addView(button("查看报表", () -> startActivity(new Intent(this, ReportActivity.class))), weight());
+        actions.addView(r3);
+        btnNotif = button("", this::toggleNotif);
+        actions.addView(btnNotif);
         col.addView(actions);
 
         LinearLayout logCard = card();
@@ -262,6 +273,36 @@ public class MainActivity extends Activity implements BleCentral.Listener {
         b.send(json);
     }
 
+    // ------------------------------------------------------------------ 通知转发
+
+    private SharedPreferences prefs() { return getSharedPreferences("wb", MODE_PRIVATE); }
+
+    private boolean notifAccess() {
+        String s = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        return s != null && s.contains(getPackageName());
+    }
+
+    private void updateNotifButton() {
+        if (btnNotif == null) return;
+        boolean on = prefs().getBoolean("notif_fwd", true);
+        boolean access = notifAccess();
+        btnNotif.setText("通知转发到手表：" + (on ? "开" : "关") + (on && !access ? "（未授予通知使用权，点此去设置）" : ""));
+    }
+
+    private void toggleNotif() {
+        boolean next = !prefs().getBoolean("notif_fwd", true);
+        prefs().edit().putBoolean("notif_fwd", next).apply();
+        updateNotifButton();
+        if (next && !notifAccess()) {
+            toast("请找到 WatchBridge 并开启「通知使用权」");
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                toast("请到系统设置 → 通知使用权 里开启");
+            }
+        }
+    }
+
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     // ------------------------------------------------------------------ BleCentral.Listener
@@ -276,11 +317,13 @@ public class MainActivity extends Activity implements BleCentral.Listener {
 
     @Override
     public void onLog(String line) {
-        ui.post(() -> {
-            logLines.add(line);
-            while (logLines.size() > 300) logLines.remove(0);
-            renderLog();
-        });
+        ui.post(() -> addLog(line));
+    }
+
+    private void addLog(String line) {
+        logLines.add(line);
+        while (logLines.size() > 300) logLines.remove(0);
+        renderLog();
     }
 
     private void renderLog() {
@@ -295,6 +338,13 @@ public class MainActivity extends Activity implements BleCentral.Listener {
         ui.post(() -> {
             String t = o.optString("t");
             String now = clock.format(new Date());
+            // 所有数据消息先落本地库，再刷新界面
+            if (t.equals("hist") || t.equals("hrh") || t.equals("sleep") || t.equals("spo2")
+                    || t.equals("temp") || t.equals("resp") || t.equals("ring") || t.equals("hist_done")
+                    || t.equals("sum") || t.equals("hr")) {
+                String tag = Db.get(this).ingest(o);
+                if (tag != null) addLog(now + " 入库: " + tag);
+            }
             try {
                 switch (t) {
                     case "hello":
@@ -319,6 +369,9 @@ public class MainActivity extends Activity implements BleCentral.Listener {
                         break;
                     case "ack":
                         toast("手表已收到消息");
+                        break;
+                    case "hist_done":
+                        toast("历史回填完成，可查看报表");
                         break;
                     default:
                         break;

@@ -15,9 +15,11 @@ final class BridgeModel: ObservableObject {
     @Published var lastUpdate: Date?
     @Published var lastMessage = "点击「开始」后，在安卓手机打开 WatchBridge 即可自动连接"
     @Published var phoneMessage = ""
+    @Published var notifications: [String] = []
 
     private let health = HealthStore()
     private var ble: BlePeripheral!
+    private var history: HistorySync?
     private var hrQuery: HKStatisticsQuery?
     private var timer: Timer?
 
@@ -26,6 +28,9 @@ final class BridgeModel: ObservableObject {
         ble.delegate = self
         btState = ble.stateName
         deviceName = ble.localName
+        history = HistorySync(health: health,
+                              emit: { [weak self] dict in self?.send(dict) },
+                              progress: { [weak self] text in DispatchQueue.main.async { self?.log(text) } })
         if UserDefaults.standard.bool(forKey: "autoStart") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.start() }
         }
@@ -36,6 +41,7 @@ final class BridgeModel: ObservableObject {
         running = true
         UserDefaults.standard.set(true, forKey: "autoStart")
         log("已启动，等待安卓手机连接…")
+        WatchNotifier.shared.setup()
 
         health.requestAuthorization { [weak self] ok, err in
             DispatchQueue.main.async {
@@ -145,9 +151,24 @@ final class BridgeModel: ObservableObject {
             send(["t": "info", "name": deviceName,
                   "os": ProcessInfo.processInfo.operatingSystemVersionString,
                   "hr": heartRate, "steps": steps, "ts": Int(Date().timeIntervalSince1970)])
+        case "hist":
+            let days = (obj["days"] as? Int) ?? 7
+            DispatchQueue.main.async { [weak self] in self?.history?.start(days: days) }
+        case "n":
+            handleNotification(app: obj["app"] as? String ?? "",
+                               title: obj["title"] as? String ?? "",
+                               text: obj["text"] as? String ?? "")
         default:
             break
         }
+    }
+
+    private func handleNotification(app: String, title: String, text: String) {
+        let line = app + " · " + title + (text.isEmpty ? "" : "：" + text)
+        notifications.insert(line, at: 0)
+        if notifications.count > 5 { notifications.removeLast(notifications.count - 5) }
+        phoneMessage = line
+        WatchNotifier.shared.show(app: app, title: title, text: text)
     }
 }
 
@@ -166,7 +187,8 @@ extension BridgeModel: BlePeripheralDelegate {
         refreshSubscribed()
         if subscribed {
             log("安卓手机已连接")
-            send(["t": "hello", "name": deviceName, "os": ProcessInfo.processInfo.operatingSystemVersionString])
+            send(["t": "hello", "name": deviceName, "v": 2,
+                  "os": ProcessInfo.processInfo.operatingSystemVersionString])
             sendSnapshot()
         } else {
             log("手机已断开，继续等待连接…")

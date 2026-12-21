@@ -10,7 +10,7 @@ Apple Watch ──BLE(自定义服务)──► Android 手机
 ```
 
 - 手表端全部使用公开 API（HealthKit + CoreBluetooth），不存在加密黑盒。
-- 传输内容是一条条小于 MTU 的 JSON 消息，例如 `{"t":"hr","v":72}`、`{"t":"sum","steps":5231,"kcal":312,"m":3200}`。
+- 传输内容是 JSON 消息，短消息（≤170 字节）直接发，长消息自动按 160 字节分片（帧格式 `~<id>:<序号>/<总数>:<数据>`）。
 - 手机端已在本机构建并通过签名：`dist/WatchBridge-android.apk`。
 - 手表端需要 GitHub Actions 的 macOS 环境编译，见下文。
 
@@ -64,6 +64,33 @@ git push -u origin main
 连接逻辑全部自动：扫描、连接、MTU 协商、订阅、断线重连、心跳保活都由 App 完成，
 界面只有「连接/重连」「断开」「立即同步」和一个向手表发送文字的输入框。
 
+## 三点五、v2 新增功能
+
+**1. 历史健康数据回填（本地存储，不联网）**
+
+- 连接后点「回填历史 7 天」，手表端会按天查询 HealthKit 并推送：每小时步数/活动能量/步行距离、每小时心率（均值/最低/最高）、血氧、腕部温度、呼吸频率、睡眠分期（卧床/未分类/清醒/核心/深睡/REM）、锻炼分钟与站立小时。
+- 手机端把所有数据写入本机 SQLite（`watchbridge.db`），不上传任何地方。
+- 心率、血氧、腕温、呼吸为稀疏样本；腕温与血氧需要戴表睡觉且开启相应功能才有数据。
+
+**2. 健康报表**
+
+- 点「查看报表」打开内置页面：概览卡片（日均步数、活动能量、睡眠、平均心率、血氧、腕温、呼吸）、每日步数柱状图、睡眠结构条、小时心率折线、血氧/腕温/呼吸趋势、每日明细表。
+- 「导出 HTML」把报告存到 `Android/data/com.tom.watchbridge/files/reports/`，可随时用浏览器打开或发给别人。
+
+**3. 通知转发到手表（微信、短信、QQ 等）**
+
+- 在安卓端把「通知转发到手表」打开，并按提示在系统设置里给 WatchBridge 开启「通知使用权」。
+- 之后微信等 App 的新通知（标题 + 正文）会经蓝牙实时发到手表，手表弹出系统通知并震动，界面里也保留最近 5 条。
+- 只转发新消息，不转发常驻通知、下载进度、群组汇总；内容只走蓝牙，不联网、不落盘。
+- 手表端收通知需要允许通知权限（点「开始」时会请求）。
+
+**协议消息一览（v2）**
+
+| 方向 | 消息 |
+|---|---|
+| 表→机 | `hello` `hr` `sum` `hist`(小时数组) `hrh`(小时心率) `spo2` `temp` `resp` `sleep`(片段) `ring` `hist_done` `pong` `ack` |
+| 机→表 | `ping` `sync` `info` `msg` `hist`(days) `n`(app/title/text) |
+
 ## 四、工作原理与保活
 
 - 手表端点「开始」后会开一个 `other` 类型的锻炼会话，目的只是让 watchOS 不把 App 挂起、并持续产生心率样本；不会保存任何锻炼记录。
@@ -80,6 +107,8 @@ git push -u origin main
 | 手表端闪退 | 多半是签名时丢了 HealthKit 权限；用方案 B（Xcode）重装 |
 | Actions 编译失败 | 打开失败的那一步，把最后 30 行日志发给我 |
 | 手表上找不到 WatchBridge | 确认 iPhone 和手表系统版本 ≥ watchOS 9；在 Watch App 里下拉刷新「可用App」 |
+| 点「回填历史」后报表还是空的 | 先在手表端确认已允许 HealthKit 读取；回填过程见手机日志里的「入库: …」行 |
+| 手表收不到微信通知 | 安卓端「通知转发到手表」是否为开、系统设置里是否给了 WatchBridge 通知使用权 |
 
 ## 六、目录结构
 
@@ -93,11 +122,20 @@ WatchBridge/
 │  │  ├─ WBApp.swift                   入口
 │  │  ├─ ContentView.swift             界面
 │  │  ├─ BridgeModel.swift             状态与消息逻辑
-│  │  ├─ BlePeripheral.swift           CoreBluetooth 外设
-│  │  ├─ HealthStore.swift             HealthKit 读取 + 保活会话
+│  │  ├─ BlePeripheral.swift           CoreBluetooth 外设（分片/重组）
+│  │  ├─ HealthStore.swift             HealthKit 读取 + 保活会话 + 历史查询
+│  │  ├─ HistorySync.swift             历史回填（按天按指标推送）
+│  │  ├─ WatchNotifier.swift           手表本地通知 + 震动
 │  │  ├─ Info.plist / WatchBridge.entitlements
 │  └─ iOS/                             iOS 容器 App（仅用于安装）
 └─ android/
    ├─ build.sh                         本地构建脚本
    └─ app/                             安卓端源码（Java，无第三方依赖）
+      ├─ BleCentral.java               BLE 连接 + 分片
+      ├─ BridgeService.java            前台服务
+      ├─ MainActivity.java             主界面
+      ├─ Db.java                       本地 SQLite
+      ├─ Reports.java                  HTML 报表生成
+      ├─ ReportActivity.java           报表页（WebView）
+      └─ NotifListener.java            通知监听与转发
 ```
