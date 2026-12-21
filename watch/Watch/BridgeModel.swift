@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import HealthKit
 
 /// 表端状态中心：把 HealthKit 数据经 BLE 通知发给安卓手机。

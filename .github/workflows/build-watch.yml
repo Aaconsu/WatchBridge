@@ -32,17 +32,41 @@ jobs:
 
       - name: Build watchOS app
         run: |
-          set -o pipefail
+          set +e
           xcodebuild -project watch/WatchBridge.xcodeproj -scheme WatchBridge \
             -configuration Release -destination 'generic/platform=watchOS' \
-            -derivedDataPath build build
+            -derivedDataPath build build 2>&1 | tee build-watch.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "=== 编译错误摘录 ==="
+            grep -E "error:" build-watch.log | sort -u | head -25 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
 
       - name: Build iOS container app
         run: |
-          set -o pipefail
+          set +e
           xcodebuild -project watch/WatchBridge.xcodeproj -scheme WatchBridgeiOS \
             -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath build build
+            -derivedDataPath build build 2>&1 | tee build-ios.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "=== 编译错误摘录 ==="
+            grep -E "error:" build-ios.log | sort -u | head -25 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$status"
+          fi
+
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: "*.log"
+          if-no-files-found: ignore
 
       - name: Package ipa files
         run: bash scripts/package.sh
