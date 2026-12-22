@@ -129,6 +129,8 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        // 超时保护已经清了状态、且新一轮扫描可能已经选中了别的 peripheral，旧回调不能把新状态抹掉
+        guard self.peripheral === peripheral else { return }
         connecting = false
         self.peripheral = nil
         rxChar = nil

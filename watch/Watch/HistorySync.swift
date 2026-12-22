@@ -2,7 +2,7 @@ import Foundation
 import HealthKit
 
 /// 历史回填：手机发来 `{"cmd":"hist","days":N}` 后，按天、按指标顺序查询并推送。
-/// 每条消息都是一条完整 JSON，超过 170 字节由 BleCentral 自动分片。
+/// 每条消息都是一条完整 JSON，超过单帧上限由 BleCentral 自动分片。
 final class HistorySync {
     private let health: HealthStore
     private let emit: ([String: Any]) -> Void
@@ -86,7 +86,8 @@ final class HistorySync {
             health.samples(.oxygenSaturation, unit: .percent(), day: day) { [weak self] list in
                 guard let self = self else { return }
                 if !list.isEmpty {
-                    self.emit(["t": "spo2", "day": key, "v": list.map { [Int($0.0), Int($0.1.rounded())] }])
+                    // HealthKit 的 .percent() 单位取值是 0.0~1.0（0.98 表示 98%），转成整数百分比再发
+                    self.emit(["t": "spo2", "day": key, "v": list.map { [Int($0.0), Int(($0.1 * 100).rounded())] }])
                 }
                 done()
             }

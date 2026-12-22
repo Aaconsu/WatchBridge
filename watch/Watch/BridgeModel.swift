@@ -49,15 +49,19 @@ final class BridgeModel: ObservableObject {
                 guard let self = self else { return }
                 self.healthAuth = ok
                 if let err = err { self.log("健康授权失败: \(err.localizedDescription)") }
+                // 必须在授权回调之后再开会话、建查询：首次安装时授权弹窗是异步的，
+                // 提前调用会在无权限状态下执行而失败（保活会话建不起来、心率查询拿不到数据）。
+                if self.running {
+                    do {
+                        try self.health.startSession()
+                    } catch {
+                        self.log("后台常驻会话启动失败: \(error.localizedDescription)")
+                    }
+                    self.startHeartRateQuery()
+                }
                 self.refreshSubscribed()
             }
         }
-        do {
-            try health.startSession()
-        } catch {
-            log("后台常驻会话启动失败: \(error.localizedDescription)")
-        }
-        startHeartRateQuery()
         ble.start()
 
         timer?.invalidate()
