@@ -46,7 +46,7 @@ public class NotifListener extends NotificationListenerService {
             if (ex.containsKey(Notification.EXTRA_PROGRESS)) return;
 
             BleServer ble = BridgeService.get();
-            if (ble == null) return;
+            if (ble == null || !ble.isReady()) return;   // 没连手表就不排队，避免重连后补发一堆过期通知
 
             JSONObject o = new JSONObject();
             o.put("cmd", "n");

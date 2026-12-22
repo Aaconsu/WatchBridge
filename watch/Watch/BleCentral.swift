@@ -123,6 +123,8 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         connecting = false
+        pending.removeAll()
+        rxParts.removeAll()
         peripheral.discoverServices([BleCentral.serviceUUID])
     }
 
@@ -203,7 +205,9 @@ final class BleCentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     // MARK: - 发送（自动分片）
 
     /// 协议 v2：短消息直接发；超过单帧上限按 payloadChunk 分片，帧格式 `~<id>:<序号>/<总数>:<数据>`。
+    /// 未连接时直接丢弃：断开期间积压的历史消息在重连后补发没有意义，也避免队列无限增长。
     func send(_ text: String) {
+        guard peripheral != nil, rxChar != nil else { return }
         let bytes = Data(text.utf8)
         let chunk = max(8, payloadChunk)
         if bytes.count <= chunk {

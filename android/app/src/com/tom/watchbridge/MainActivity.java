@@ -81,7 +81,7 @@ public class MainActivity extends Activity implements BleServer.Listener {
         if (requestCode == REQ_PERMS && hasPerms()) {
             ensureService();
         } else if (requestCode == REQ_PERMS) {
-            toast("需要这些权限才能扫描和连接手表");
+            toast("需要蓝牙权限才能广播等待手表连接");
         }
     }
 
@@ -238,21 +238,27 @@ public class MainActivity extends Activity implements BleServer.Listener {
 
     // ------------------------------------------------------------------ 权限 / 服务
 
+    /**
+     * 本 App 只做 BLE 外设广播（不扫描），Android 12+ 只需要 CONNECT + ADVERTISE；
+     * 旧系统版本部分 ROM 的蓝牙栈仍会校验定位权限，保留申请。位置权限在 12+ 不再索要。
+     */
     private List<String> neededPerms() {
         List<String> p = new ArrayList<>();
-        p.add(Manifest.permission.ACCESS_FINE_LOCATION);
         if (Build.VERSION.SDK_INT >= 31) {
-            p.add(Manifest.permission.BLUETOOTH_SCAN);
             p.add(Manifest.permission.BLUETOOTH_CONNECT);
             p.add(Manifest.permission.BLUETOOTH_ADVERTISE);
+        } else {
+            p.add(Manifest.permission.ACCESS_FINE_LOCATION);
         }
         if (Build.VERSION.SDK_INT >= 33) p.add(Manifest.permission.POST_NOTIFICATIONS);
         return p;
     }
 
+    /** 通知权限不阻塞服务启动：没有它只是不显示前台通知，蓝牙照常工作。 */
     private boolean hasPerms() {
         if (Build.VERSION.SDK_INT < 23) return true;
         for (String p : neededPerms()) {
+            if (p.equals(Manifest.permission.POST_NOTIFICATIONS)) continue;
             if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
         }
         return true;

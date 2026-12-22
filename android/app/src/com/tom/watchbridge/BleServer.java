@@ -69,8 +69,11 @@ public class BleServer {
 
     private BluetoothGattServer server;
     private BluetoothGattCharacteristic rxCh, txCh;
-    private BluetoothDevice device;
+    /** 被回调线程写、主线程读，必须 volatile */
+    private volatile BluetoothDevice device;
     private boolean advertising = false;
+    /** 已调用 startAdvertising、还没收到回调（onServiceAdded 与 300ms 兜底可能同时触发，避免重复启动） */
+    private boolean advPending = false;
     private boolean ready = false;
     private boolean notifyInFlight = false;
     private String state = "空闲";
@@ -132,10 +135,17 @@ public class BleServer {
         setState("已断开");
     }
 
+    public boolean isReady() { return ready; }
+
     /**
      * 协议 v2：短消息直接发；超过单帧上限按 peerChunk 分片，帧格式 `~<id>:<序号>/<总数>:<数据>`。
+     * 可能在任意线程被调用（通知监听服务在 binder 线程），统一切到主线程操作队列。
      */
     public void send(String json) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            h.post(() -> send(json));
+            return;
+        }
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         int chunk = Math.max(8, peerChunk);
         if (bytes.length <= chunk) {
@@ -205,8 +215,19 @@ public class BleServer {
         }
     };
 
+    /** 个别机型 startAdvertising 可能不回调（onStartSuccess/Failure 都不来），3 秒后自行重试 */
+    private final Runnable advWatchdog = new Runnable() {
+        @Override public void run() {
+            if (advPending) {
+                advPending = false;
+                log("广播启动无回调，重试");
+                startAdvertising();
+            }
+        }
+    };
+
     private void startAdvertising() {
-        if (!wantConnected || advertising || device != null) return;
+        if (!wantConnected || advertising || advPending || device != null) return;
         // 服务还没注册好就广播，手表连上来会看不到服务；onServiceAdded 里会再次触发
         if (server == null) {
             openServer();
@@ -229,6 +250,13 @@ public class BleServer {
             h.postDelayed(retryTask, 3000);
             return;
         }
+        if (Build.VERSION.SDK_INT >= 31
+                && ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
+            setState("缺少蓝牙广播权限");
+            log("未授予 BLUETOOTH_ADVERTISE：Android 12+ 广播 BLE 需要该权限");
+            h.postDelayed(retryTask, 3000);
+            return;
+        }
         BluetoothLeAdvertiser adv = null;
         try { adv = adapter.getBluetoothLeAdvertiser(); } catch (Exception e) { log("获取广播器异常: " + e); }
         if (adv == null) {
@@ -248,8 +276,11 @@ public class BleServer {
                     .setIncludeDeviceName(false)
                     .addServiceUuid(new ParcelUuid(SVC))
                     .build();
+            advPending = true;
             adv.startAdvertising(settings, data, advCb);
+            h.postDelayed(advWatchdog, 3000);
         } catch (Exception e) {
+            advPending = false;
             log("开始广播异常: " + e);
             h.postDelayed(retryTask, 2000);
         }
@@ -257,6 +288,7 @@ public class BleServer {
 
     private void stopAdvertising() {
         advertising = false;
+        advPending = false;
         try {
             BluetoothLeAdvertiser adv = adapter != null ? adapter.getBluetoothLeAdvertiser() : null;
             if (adv != null) adv.stopAdvertising(advCb);
@@ -265,12 +297,14 @@ public class BleServer {
 
     private final AdvertiseCallback advCb = new AdvertiseCallback() {
         @Override public void onStartSuccess(AdvertiseSettings settings) {
+            advPending = false;
             advertising = true;
             setState("等待手表连接");
             log("广播成功，等待 Apple Watch 连接");
         }
 
         @Override public void onStartFailure(int errorCode) {
+            advPending = false;
             advertising = false;
             String why = "code=" + errorCode;
             if (errorCode == ADVERTISE_FAILED_DATA_TOO_LARGE) why += "（广播包过大）";
