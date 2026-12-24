@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   build:
-    # arm64 免费 runner（macos-latest / macos-26）排队严重，15 分钟都分配不到机器；
-    # 改用 Intel 标准 runner 池（macos-15-intel），公开仓库同样免费
-    runs-on: macos-15-intel
+    # 2026-12 起 GitHub 托管 macOS runner 容量紧张，排队 ~15 分钟未分配会被平台取消（社区 #211885）
+    # macos-15-intel 连续 5 次落空，改试 macos-15（arm64）；配合 retry-unstarted.yml 自动重跑
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout

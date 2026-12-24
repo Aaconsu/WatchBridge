@@ -2,7 +2,7 @@ name: Auto-retry unstarted macOS job
 
 # GitHub 托管的 macOS runner 容量紧张时，作业会排队 ~15 分钟后被平台取消（0 个 step、无 runner）。
 # 该工作流在每次构建结束后检查：如果失败的作业全部是“从未分到 runner”，就用 API 自动重跑该作业，
-# 最多尝试 4 次（原始 1 次 + 自动重跑 3 次），真正的编译失败绝不重跑。
+# 最多尝试 8 次（原始 1 次 + 自动重跑 7 次），真正的编译失败绝不重跑。
 on:
   workflow_run:
     workflows: ["Build WatchBridge (watchOS)"]
@@ -16,7 +16,7 @@ jobs:
   retry:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.run_attempt < 4
+      github.event.workflow_run.run_attempt < 8
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
