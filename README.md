@@ -96,7 +96,8 @@ git push -u origin main
 
 ## 四、工作原理与保活
 
-- 手表端点「开始」后会开一个 `other` 类型的锻炼会话，目的只是让 watchOS 不把 App 挂起、并持续产生心率样本；不会保存任何锻炼记录。
+- 保活有两条腿：`Info.plist` 里 `UIBackgroundModes = [bluetooth-central]`，与 vivo 手表端（`audio` + `bluetooth-central`）同一机制，watchOS 9+ 在 App 被挂起后仍保留与手机外设的连接；另外点「开始」后会开一个 `other` 类型的锻炼会话，让心率持续采样（不会保存任何锻炼记录）。
+- 注意苹果对后台蓝牙的预算限制：后台扫描与及时提醒每天只有几次，超了会收到 `leGattNearBackgroundNotificationLimit` / `leGattExceededBackgroundNotificationLimit` 错误，因此这里靠"保持连接 + 心跳"而不是频繁重扫。
 - 手表端每隔 30 秒推送一次今日汇总；每产生一条新心率样本就推送一次心率。
 - 手机端每 10 秒 ping 一次，每分钟主动拉一次汇总；35 秒收不到任何数据则自动重连。
 - 关闭手表端 App 或点「停止」即结束会话并停止扫描；手机端重新进入「等待手表连接」广播状态。
