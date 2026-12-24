@@ -34,6 +34,9 @@ git push -u origin main
 推送后 Actions 会自动运行，也可在仓库页面 → **Actions** → **Build WatchBridge (watchOS)** → **Run workflow** 手动触发。
 大约 5～10 分钟后，在该次运行的页面底部 **Artifacts** 里下载 `WatchBridge-ipa`，解压得到：
 
+> 若构建在排队约 15 分钟后失败、日志里一个步骤都没有：这是 GitHub 托管 macOS runner 容量不足（2026 年 12 月起的已知情况，不是代码错误）。
+> 仓库内的 `retry-unstarted.yml` 会自动重跑这类未分到机器的作业（最多 8 次，每次约 16 分钟）；`build-watch.yml` 还设置了每 4 小时一次的定时重试。也可以稍后在 Actions 页面点 **Re-run all jobs**。
+
 | 文件 | 用途 |
 |---|---|
 | `WatchBridge-iOS-companion.ipa` | **推荐**。装到 iPhone，再由 iPhone 把手表端装到手表上 |

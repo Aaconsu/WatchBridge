@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  # GitHub 托管 macOS runner 容量紧张期（2026-12 起）的兜底：每 4 小时在非高峰时段自动再试一次
+  schedule:
+    - cron: "17 */4 * * *"
 
 permissions:
   contents: read
